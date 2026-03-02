@@ -273,7 +273,7 @@
       "webhookId": "a1a09e19-0ac1-48bf-8c87-79ee84444a9e",
       "credentials": {
         "gmailOAuth2": {
-          "id": "D16WWfnvd2QOiWtO",
+          "id": "",
           "name": "Gmail account"
         }
       }
