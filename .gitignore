@@ -1,0 +1,11 @@
+# Secrets and credentials
+.mcp.json
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Cursor IDE
+.cursor/
+
+# Agent internal state
+.agent/

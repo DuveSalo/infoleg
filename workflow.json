@@ -1,0 +1,504 @@
+{
+  "id": "CBI9pBXLAvzDo0nv",
+  "name": "InfoLEG",
+  "active": true,
+  "updatedAt": "2026-03-02T18:34:17.006Z",
+  "createdAt": "2026-03-02T14:11:07.147Z",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "11a3efc9-6862-460b-a2ec-9aa68536a136",
+      "name": "Trigger Mensual (Día 1 - 09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1952,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://servicios.infoleg.gob.ar/infolegInternet/mostrarBusquedaNormas.do",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "bfcb7e72-1136-4fb3-bd71-30aaf8453f51",
+      "name": "Iniciar Sesión InfoLEG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1744,
+        64
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\n\n// --- Extraer cookies de los headers de respuesta ---\nlet jsessionId = null;\nlet idnodo = null;\nconst headers = response.headers;\n\nif (headers) {\n  let setCookie = headers['set-cookie'] || headers['Set-Cookie'] || null;\n  if (setCookie) {\n    const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];\n    for (var i = 0; i < cookies.length; i++) {\n      var mj = cookies[i].match(/JSESSIONID=([^;]+)/);\n      if (mj) jsessionId = mj[1];\n      var mn = cookies[i].match(/IDNODO=([^;]+)/);\n      if (mn) idnodo = mn[1];\n    }\n  }\n}\n\nif (!jsessionId) {\n  throw new Error('No se pudo obtener JSESSIONID de la respuesta de InfoLEG.');\n}\n\nvar cookieHeader = 'JSESSIONID=' + jsessionId;\nif (idnodo) cookieHeader += '; IDNODO=' + idnodo;\n\n// --- Calcular fechas del mes anterior ---\nconst ahora = new Date();\nlet mesObjetivo = ahora.getMonth(); // 0-11\nlet anioObjetivo = ahora.getFullYear();\n\nif (mesObjetivo === 0) {\n  mesObjetivo = 12;\n  anioObjetivo = anioObjetivo - 1;\n}\n\nconst ultimoDiaMes = new Date(anioObjetivo, mesObjetivo, 0).getDate();\n\nconst nombresMeses = [\n  '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',\n  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'\n];\nconst periodoTexto = nombresMeses[mesObjetivo] + ' ' + anioObjetivo;\n\nreturn [{\n  json: {\n    jsessionid: jsessionId,\n    cookieHeader: cookieHeader,\n    dependencia: '327',\n    diaPubDesde: '1',\n    mesPubDesde: String(mesObjetivo),\n    anioPubDesde: String(anioObjetivo),\n    diaPubHasta: String(ultimoDiaMes),\n    mesPubHasta: String(mesObjetivo),\n    anioPubHasta: String(anioObjetivo),\n    periodoTexto: periodoTexto,\n    nombreMes: nombresMeses[mesObjetivo],\n    anioObjetivo: anioObjetivo\n  }\n}];"
+      },
+      "id": "e8fa9c75-f339-4f6c-9e46-674e45536eac",
+      "name": "Extraer Sesión y Generar Rangos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1536,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "id": "eba0708b-55bd-4492-8106-3e86a3406faf",
+      "name": "Iterar Rangos",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1312,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "id": "4e13f2ed-142f-490a-97ec-fd4c9a34a987",
+      "name": "Wait 2s (Cortesía Rangos)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -1104,
+        64
+      ],
+      "webhookId": "63e44765-0fd6-40bb-a431-d0c673f44041"
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $input.first().json.data || '';\nconst rangoData = $('Iterar Rangos').first().json;\n\nreturn [{\n  json: {\n    htmlRango: html,\n    periodoTexto: rangoData.periodoTexto,\n    nombreMes: rangoData.nombreMes,\n    anioObjetivo: rangoData.anioObjetivo\n  }\n}];"
+      },
+      "id": "0de0fbfd-c0bd-441d-9ecf-3fd2024b2a5e",
+      "name": "Extraer Normas del HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -656,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst normas = [];\nconst idsVistos = new Set();\nlet periodoTexto = 'mes anterior';\nlet nombreMes = '';\nlet anioObjetivo = '';\n\nfor (const item of items) {\n  const html = item.json.htmlRango || '';\n  periodoTexto = item.json.periodoTexto || periodoTexto;\n  nombreMes = item.json.nombreMes || nombreMes;\n  anioObjetivo = item.json.anioObjetivo || anioObjetivo;\n\n  if (!html || html.length < 100) continue;\n  if (/No se encontraron/i.test(html) || /sin\\s*resultados/i.test(html) || /Cantidad de Normas Encontradas:\\s*0/i.test(html)) continue;\n\n  const regex = /verNorma\\.do\\?id=(\\d+)/g;\n  let match;\n  while ((match = regex.exec(html)) !== null) {\n    const id = match[1];\n    if (idsVistos.has(id)) continue;\n    idsVistos.add(id);\n\n    const posicion = match.index;\n    const contexto = html.substring(Math.max(0, posicion - 800), Math.min(html.length, posicion + 800));\n\n    const tituloMatch = contexto.match(/(Resoluci[oó]n|Disposici[oó]n|Circular|Comunicaci[oó]n)[^<\"]{3,200}/i)\n      || contexto.match(/(?:RESOL|DISP|CIRC)[^<\"]{5,200}/i);\n    const titulo = tituloMatch ? tituloMatch[0].replace(/<[^>]*>/g, '').replace(/[\\t\\n\\r]+/g, ' ').replace(/ +/g, ' ').trim() : 'Norma SRT (ID: ' + id + ')';\n\n    const fechaMatch = contexto.match(/(\\d{1,2}[-\\/]\\w{3}[-\\/]\\d{4})/i);\n    const fechaPub = fechaMatch ? fechaMatch[1] : '';\n\n    normas.push({\n      id: id,\n      titulo: titulo,\n      fechaPub: fechaPub,\n      urlFicha: 'https://servicios.infoleg.gob.ar/infolegInternet/verNorma.do?id=' + id,\n      periodoTexto: periodoTexto,\n      nombreMes: nombreMes,\n      anioObjetivo: anioObjetivo,\n      sinResultados: false\n    });\n  }\n}\n\nif (normas.length === 0) {\n  return [{\n    json: {\n      sinResultados: true,\n      periodoTexto: periodoTexto,\n      nombreMes: nombreMes,\n      anioObjetivo: anioObjetivo,\n      mensaje: 'No se publicaron nuevas normas de la SRT en ' + periodoTexto + '.'\n    }\n  }];\n}\n\nreturn normas.map(function(r) { return { json: r }; });"
+      },
+      "id": "77c7d81f-781c-4597-9e3c-8ae9ce31d605",
+      "name": "Recopilar Normas SRT",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-sin-resultados",
+              "leftValue": "={{ $json.sinResultados }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4b080b89-5b03-4021-bc71-15cb2c6ebcc2",
+      "name": "¿Sin Resultados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        0,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "id": "011528ea-6cd9-4d1b-b268-37ce7bb7f7d2",
+      "name": "Procesar de a Una",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        224,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "id": "ba76f920-d740-4162-8a29-1adf32193b7f",
+      "name": "Esperar 2s (Cortesía)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        -32
+      ],
+      "webhookId": "750dea5a-2d3a-4842-89e7-d7e3f6cb302b"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.urlFicha }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "8ecb26be-8aa6-4faf-9eaf-69421c2d7c3f",
+      "name": "Obtener Ficha de Norma",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        -32
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $('Procesar de a Una').first().json;\n\nlet html = '';\ntry {\n  const binaryData = await this.helpers.getBinaryDataBuffer(0, 'data');\n  html = binaryData.toString('latin1');\n} catch (e) {\n  const inputData = $input.first().json;\n  html = inputData.data || inputData.body || inputData.html || '';\n}\n\nlet urlTextoCompleto = null;\nlet resumen = null;\nlet error = null;\n\nif (!html || html.length < 50) {\n  error = 'Ficha vacía o sin contenido HTML (ID: ' + item.id + ')';\n} else {\n  const regexResumen = /<strong>\\s*Resumen\\s*:\\s*<\\/strong>\\s*(?:<br\\s*\\/?>)?\\s*([\\s\\S]*?)<\\/p>/i;\n  const matchResumen = html.match(regexResumen);\n  \n  if (matchResumen) {\n    let textoResumen = matchResumen[1];\n    textoResumen = textoResumen.replace(/<[^>]+>/g, '');\n    textoResumen = textoResumen.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\");\n    textoResumen = textoResumen.replace(/&aacute;/g, 'á').replace(/&eacute;/g, 'é').replace(/&iacute;/g, 'í').replace(/&oacute;/g, 'ó').replace(/&uacute;/g, 'ú');\n    textoResumen = textoResumen.replace(/&Aacute;/g, 'Á').replace(/&Eacute;/g, 'É').replace(/&Iacute;/g, 'Í').replace(/&Oacute;/g, 'Ó').replace(/&Uacute;/g, 'Ú');\n    textoResumen = textoResumen.replace(/&ntilde;/g, 'ñ').replace(/&Ntilde;/g, 'Ñ').replace(/&ordm;/g, 'º').replace(/&ordf;/g, 'ª');\n    textoResumen = textoResumen.replace(/&#(\\d+);/g, function(m, code) { return String.fromCharCode(parseInt(code)); });\n    textoResumen = textoResumen.replace(/&#x([0-9a-fA-F]+);/g, function(m, code) { return String.fromCharCode(parseInt(code, 16)); });\n    textoResumen = textoResumen.replace(/&amp;/g, '&');\n    textoResumen = textoResumen.replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').trim();\n    if (textoResumen.length > 0) resumen = textoResumen;\n  }\n  \n  if (!resumen) {\n    const regexResumenAlt = /Resumen\\s*:\\s*(?:<br\\s*\\/?>)?\\s*([\\s\\S]*?)<\\/p>/i;\n    const matchResumenAlt = html.match(regexResumenAlt);\n    if (matchResumenAlt) {\n      let textoAlt = matchResumenAlt[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').trim();\n      if (textoAlt.length > 0) resumen = textoAlt;\n    }\n  }\n  \n  if (!resumen) error = 'No se encontró sección Resumen en la ficha (ID: ' + item.id + ')';\n  \n  const regexTexto = /href\\s*=\\s*[\"']?([^\"'\\s>]*anexos\\/[^\"'\\s>]*norma\\.htm)[\"'\\s>]/i;\n  const matchTexto = html.match(regexTexto);\n  if (matchTexto) {\n    let ruta = matchTexto[1];\n    urlTextoCompleto = ruta.startsWith('http') ? ruta : 'https://servicios.infoleg.gob.ar/infolegInternet/' + ruta.replace(/^\\.\\.\\//, '').replace(/^\\.?\\//, '');\n  } else {\n    const regexTexact = /href\\s*=\\s*[\"']?([^\"'\\s>]*anexos\\/[^\"'\\s>]*texact\\.htm)[\"'\\s>]/i;\n    const matchTexact = html.match(regexTexact);\n    if (matchTexact) {\n      let ruta = matchTexact[1];\n      urlTextoCompleto = ruta.startsWith('http') ? ruta : 'https://servicios.infoleg.gob.ar/infolegInternet/' + ruta.replace(/^\\.\\.\\//, '').replace(/^\\.?\\//, '');\n    }\n  }\n}\n\nreturn [{\n  json: {\n    id: item.id,\n    titulo: item.titulo,\n    urlFicha: item.urlFicha,\n    urlTextoCompleto: urlTextoCompleto,\n    resumen: resumen,\n    error: error,\n    periodoTexto: item.periodoTexto,\n    nombreMes: item.nombreMes,\n    anioObjetivo: item.anioObjetivo\n  }\n}];"
+      },
+      "id": "4e6db057-e59d-41f3-9279-75f998c034b6",
+      "name": "Extraer Resumen y URL Texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nif (items.length === 0) return [{ json: { error: 'No hay items para consolidar' } }];\n\nconst periodoTexto = items[0].json.periodoTexto;\nconst exitosos = [];\nconst conError = [];\n\nfor (const item of items) {\n  if (item.json.resumen && !item.json.error) exitosos.push(item.json);\n  else conError.push(item.json);\n}\n\nconst total = exitosos.length + conError.length;\n\nfunction esc(s) {\n  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nvar html = '<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"></head>';\nhtml += '<body style=\"margin: 0; padding: 0; background-color: #f0f4f8; font-family: Segoe UI, Arial, Helvetica, sans-serif; line-height: 1.6; color: #212529;\">';\nhtml += '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color: #f0f4f8;\"><tr><td align=\"center\" style=\"padding: 40px 20px;\">';\nhtml += '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width: 700px; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #dee2e6;\">';\nhtml += '<tr><td style=\"background-color: #0056b3; padding: 32px 40px; text-align: center;\"><h1 style=\"margin: 0; font-size: 26px; font-weight: 700; color: #ffffff;\">Nuevas Normas SRT</h1>';\nhtml += '<p style=\"margin: 8px 0 0; font-size: 15px; color: #b8d4f0; font-weight: 500;\">' + esc(periodoTexto) + '</p></td></tr>';\nvar barColor = conError.length > 0 ? '#fff3cd' : '#d4edda';\nvar barTextColor = conError.length > 0 ? '#856404' : '#155724';\nhtml += '<tr><td style=\"background-color: ' + barColor + '; padding: 14px 40px; border-bottom: 1px solid #dee2e6;\"><p style=\"margin: 0; font-size: 14px; font-weight: 600; color: ' + barTextColor + ';\">Se publicaron ' + total + ' nuevas normas de la SRT en este periodo.';\nif (conError.length > 0) html += ' <span style=\"color: #856404;\">' + conError.length + ' no pudieron procesarse.</span>';\nhtml += '</p></td></tr>';\nhtml += '<tr><td style=\"padding: 32px 40px;\">';\n\nfor (var i = 0; i < exitosos.length; i++) {\n  var r = exitosos[i];\n  html += '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom: 28px; border: 1px solid #e9ecef; border-radius: 10px; overflow: hidden;\">';\n  html += '<tr><td style=\"background-color: #fbfcfd; padding: 18px 24px; border-bottom: 1px solid #e9ecef;\"><h2 style=\"margin: 0; font-size: 18px; font-weight: 700; color: #0056b3;\">' + esc(r.titulo) + '</h2></td></tr>';\n  html += '<tr><td style=\"padding: 20px 24px;\"><div style=\"background-color: #f8f9fa; padding: 16px 18px; border-radius: 6px; border-left: 3px solid #0056b3; font-size: 14px; line-height: 1.7; color: #444444;\"><p style=\"margin: 0;\">' + esc(r.resumen) + '</p></div>';\n  html += '<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top: 20px; padding-top: 18px; border-top: 1px solid #e9ecef; width: 100%;\"><tr>';\n  if (r.urlTextoCompleto) html += '<td style=\"padding-right: 10px;\"><a href=\"' + esc(r.urlTextoCompleto) + '\" target=\"_blank\" style=\"display: inline-block; padding: 10px 18px; background-color: #0056b3; color: #ffffff; font-size: 13px; font-weight: 600; text-decoration: none; border-radius: 6px;\">Ver Texto Completo</a></td>';\n  html += '<td><a href=\"' + esc(r.urlFicha) + '\" target=\"_blank\" style=\"display: inline-block; padding: 10px 18px; background-color: #ffffff; color: #0056b3; font-size: 13px; font-weight: 600; text-decoration: none; border-radius: 6px; border: 1px solid #d0d7de;\">Ver ficha en InfoLEG</a></td>';\n  html += '</tr></table></td></tr></table>';\n}\n\nif (conError.length > 0) {\n  html += '<h3 style=\"font-size: 15px; color: #dc3545; margin: 28px 0 12px; font-weight: 600;\">Normas que requieren revision manual</h3>';\n  for (var j = 0; j < conError.length; j++) {\n    var re = conError[j];\n    html += '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom: 12px; border: 1px solid #f5c6cb; border-radius: 8px; overflow: hidden; background-color: #fdf2f2;\"><tr><td style=\"padding: 14px 20px;\"><strong style=\"color: #212529;\">' + esc(re.titulo) + '</strong><br><span style=\"font-size: 13px; color: #721c24;\">Resumen no disponible</span><br><a href=\"' + esc(re.urlFicha) + '\" target=\"_blank\" style=\"color: #0056b3; text-decoration: none; font-size: 13px; font-weight: 500;\">Ver en InfoLEG</a></td></tr></table>';\n  }\n}\n\nhtml += '</td></tr><tr><td style=\"background-color: #f8f9fa; border-top: 1px solid #e9ecef; padding: 22px 40px; text-align: center;\"><p style=\"margin: 0; font-size: 12px; color: #6c757d;\">Generado automaticamente. Fuente: <a href=\"https://www.infoleg.gob.ar\" target=\"_blank\" style=\"color: #0056b3; text-decoration: none; font-weight: 500;\">InfoLEG</a></p><p style=\"margin: 6px 0 0; font-size: 11px; color: #adb5bd;\">Resúmenes extraídos de InfoLEG</p></td></tr>';\nhtml += '</table></td></tr></table></body></html>';\n\nreturn [{\n  json: {\n    asunto: 'Nuevas Normas SRT - ' + periodoTexto,\n    cuerpoHtml: html,\n    totalResoluciones: total,\n    periodoTexto: periodoTexto\n  }\n}];"
+      },
+      "id": "b0ee749e-0be1-4af0-932f-5912149330fd",
+      "name": "Consolidar Resúmenes en Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "html": "{{ $json.cuerpoHtml }}"
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        -32
+      ],
+      "id": "a5ea441c-e088-4247-afe5-93102ac0ef65",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "sendTo": "claudio@excon.net.ar",
+        "subject": "={{ $('Consolidar Resúmenes en Email').item.json.asunto }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "senderName": "Bot - InfoLEG"
+        }
+      },
+      "id": "9699ab74-f855-43fb-a35f-a9ddf7aa9efb",
+      "name": "Enviar Email Informe",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        -32
+      ],
+      "webhookId": "a1a09e19-0ac1-48bf-8c87-79ee84444a9e",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "D16WWfnvd2QOiWtO",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst MAX_INTENTOS = 3;\nconst UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';\n\nfunction encodeFormData(obj) {\n  return Object.keys(obj).map(function(key) {\n    return encodeURIComponent(key) + '=' + encodeURIComponent(obj[key]);\n  }).join('&');\n}\n\nasync function obtenerSesion(helpers) {\n  const resp = await helpers.httpRequest({\n    method: 'GET',\n    url: 'https://servicios.infoleg.gob.ar/infolegInternet/mostrarBusquedaNormas.do',\n    headers: { 'User-Agent': UA },\n    returnFullResponse: true,\n    encoding: 'arraybuffer',\n  });\n  const setCookies = resp.headers['set-cookie'] || [];\n  let jsessionid = '';\n  let idnodo = '';\n  const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];\n  for (const c of cookies) {\n    const mj = String(c).match(/JSESSIONID=([^;]+)/);\n    if (mj) jsessionid = mj[1];\n    const mn = String(c).match(/IDNODO=([^;]+)/);\n    if (mn) idnodo = mn[1];\n  }\n  return { jsessionid, idnodo, cookie: 'JSESSIONID=' + jsessionid + (idnodo ? '; IDNODO=' + idnodo : '') };\n}\n\nasync function buscar(helpers, sesion) {\n  const body = encodeFormData({\n    tipoNorma: '', numero: '', anioSancion: '', texto: '',\n    dependencia: item.dependencia,\n    diaPubDesde: item.diaPubDesde, mesPubDesde: item.mesPubDesde, anioPubDesde: item.anioPubDesde,\n    diaPubHasta: item.diaPubHasta, mesPubHasta: item.mesPubHasta, anioPubHasta: item.anioPubHasta\n  });\n  let resp;\n  try {\n    resp = await helpers.httpRequest({\n      method: 'POST',\n      url: 'https://servicios.infoleg.gob.ar/infolegInternet/buscarNormas.do;jsessionid=' + sesion.jsessionid,\n      headers: {\n        'Content-Type': 'application/x-www-form-urlencoded',\n        'Cookie': sesion.cookie,\n        'User-Agent': UA,\n        'Referer': 'https://servicios.infoleg.gob.ar/infolegInternet/mostrarBusquedaNormas.do'\n      },\n      body: body,\n      returnFullResponse: true,\n      encoding: 'arraybuffer',\n      ignoreHttpStatusErrors: true,\n    });\n  } catch (e) {\n    return null;\n  }\n  const buffer = Buffer.from(resp.body);\n  const decoded = buffer.toString('latin1');\n  if (decoded.includes('Cannot find bean') || resp.statusCode >= 400) {\n    return null;\n  }\n  return decoded;\n}\n\nconst helpers = this.helpers;\nlet html = null;\nfor (let i = 0; i < MAX_INTENTOS; i++) {\n  const sesion = await obtenerSesion(helpers);\n  await new Promise(r => setTimeout(r, 500));\n  html = await buscar(helpers, sesion);\n  if (html) break;\n  await new Promise(r => setTimeout(r, 2000));\n}\n\nif (!html) {\n  throw new Error('InfoLEG no respondio despues de ' + MAX_INTENTOS + ' intentos con sesiones nuevas.');\n}\n\nreturn [{ json: { data: html, periodoTexto: item.periodoTexto, nombreMes: item.nombreMes, anioObjetivo: item.anioObjetivo } }];\n"
+      },
+      "id": "buscarNormasCode",
+      "name": "Buscar Normas en InfoLEG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        64
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger Mensual (Día 1 - 09:00)": {
+      "main": [
+        [
+          {
+            "node": "Iniciar Sesión InfoLEG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iniciar Sesión InfoLEG": {
+      "main": [
+        [
+          {
+            "node": "Extraer Sesión y Generar Rangos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Sesión y Generar Rangos": {
+      "main": [
+        [
+          {
+            "node": "Iterar Rangos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iterar Rangos": {
+      "main": [
+        [
+          {
+            "node": "Recopilar Normas SRT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 2s (Cortesía Rangos)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Normas del HTML": {
+      "main": [
+        [
+          {
+            "node": "Iterar Rangos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recopilar Normas SRT": {
+      "main": [
+        [
+          {
+            "node": "¿Sin Resultados?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Procesar de a Una": {
+      "main": [
+        [
+          {
+            "node": "Consolidar Resúmenes en Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Esperar 2s (Cortesía)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar 2s (Cortesía)": {
+      "main": [
+        [
+          {
+            "node": "Obtener Ficha de Norma",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Ficha de Norma": {
+      "main": [
+        [
+          {
+            "node": "Extraer Resumen y URL Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Resumen y URL Texto": {
+      "main": [
+        [
+          {
+            "node": "Procesar de a Una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar Resúmenes en Email": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Enviar Email Informe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Sin Resultados?": {
+      "main": [
+        [
+          {
+            "node": "Procesar de a Una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2s (Cortesía Rangos)": {
+      "main": [
+        [
+          {
+            "node": "Buscar Normas en InfoLEG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Normas en InfoLEG": {
+      "main": [
+        [
+          {
+            "node": "Extraer Normas del HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {
+    "Trigger Mensual (Día 1 - 09:00)": [
+      {
+        "json": {
+          "timestamp": "2026-03-02T15:26:46.508+01:00",
+          "Readable date": "March 2nd 2026, 3:26:46 pm",
+          "Readable time": "3:26:46 pm",
+          "Day of week": "Monday",
+          "Year": "2026",
+          "Month": "March",
+          "Day of month": "02",
+          "Hour": "15",
+          "Minute": "26",
+          "Second": "46",
+          "Timezone": "Europe/Berlin (UTC+01:00)"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  }
+}
