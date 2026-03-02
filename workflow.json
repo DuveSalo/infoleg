@@ -255,7 +255,7 @@
     },
     {
       "parameters": {
-        "sendTo": "claudio@excon.net.ar",
+        "sendTo": "",
         "subject": "={{ $('Consolidar Resúmenes en Email').item.json.asunto }}",
         "message": "={{ $json.html }}",
         "options": {
