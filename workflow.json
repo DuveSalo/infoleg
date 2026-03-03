@@ -1,15 +1,16 @@
 {
   "id": "CBI9pBXLAvzDo0nv",
   "name": "InfoLEG",
+  "description": null,
   "active": true,
-  "updatedAt": "2026-03-02T18:34:17.006Z",
-  "createdAt": "2026-03-02T14:11:07.147Z",
+  "isArchived": false,
   "nodes": [
     {
       "parameters": {
         "rule": {
           "interval": [
             {
+              "field": "months",
               "triggerAtHour": 9
             }
           ]
@@ -255,7 +256,7 @@
     },
     {
       "parameters": {
-        "sendTo": "",
+        "sendTo": "REDACTED_EMAIL",
         "subject": "={{ $('Consolidar Resúmenes en Email').item.json.asunto }}",
         "message": "={{ $json.html }}",
         "options": {
@@ -477,28 +478,12 @@
     "executionOrder": "v1",
     "binaryMode": "separate",
     "availableInMCP": false,
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "timeSavedMode": "fixed",
+    "timezone": "America/Argentina/Buenos_Aires"
   },
-  "pinData": {
-    "Trigger Mensual (Día 1 - 09:00)": [
-      {
-        "json": {
-          "timestamp": "2026-03-02T15:26:46.508+01:00",
-          "Readable date": "March 2nd 2026, 3:26:46 pm",
-          "Readable time": "3:26:46 pm",
-          "Day of week": "Monday",
-          "Year": "2026",
-          "Month": "March",
-          "Day of month": "02",
-          "Hour": "15",
-          "Minute": "26",
-          "Second": "46",
-          "Timezone": "Europe/Berlin (UTC+01:00)"
-        },
-        "pairedItem": {
-          "item": 0
-        }
-      }
-    ]
-  }
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
 }
